@@ -29,4 +29,17 @@ describe('parseConfig', () => {
       parseConfig({ JWT_ACCESS_SECRET: SECRET, NODE_ENV: 'production', SEED_DEMO_DATA: 'true' }),
     ).toThrow(/production/);
   });
+
+  it('bounds PASSWORD_HASH_COST_LOG2 to [10, 17]', () => {
+    expect(
+      parseConfig({ JWT_ACCESS_SECRET: SECRET, PASSWORD_HASH_COST_LOG2: '17' })
+        .PASSWORD_HASH_COST_LOG2,
+    ).toBe(17);
+    expect(() =>
+      parseConfig({ JWT_ACCESS_SECRET: SECRET, PASSWORD_HASH_COST_LOG2: '9' }),
+    ).toThrow();
+    expect(() =>
+      parseConfig({ JWT_ACCESS_SECRET: SECRET, PASSWORD_HASH_COST_LOG2: '18' }),
+    ).toThrow();
+  });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { DuplicateEmailError } from '../../shared/errors/app-error.js';
 import { addUser, createTestApp } from '../../test/helpers.js';
+import { createInMemoryUserRepository } from './users.repository.js';
 
 describe('GET /users', () => {
   it('paginates newest first and filters', async () => {
@@ -90,6 +92,55 @@ describe('POST/PATCH/DELETE /users', () => {
       .send({ name: 'Copy', email: 'grace@example.com' });
     expect(dup.status).toBe(409);
     expect(dup.body.error).toMatchObject({ code: 'EMAIL_TAKEN', details: { field: 'email' } });
+  });
+
+  it('rejects concurrent user creation and repository email collisions case-insensitively', async () => {
+    const { api, login } = await createTestApp();
+    const { auth } = await login('admin@example.com');
+
+    const [resA, resB] = await Promise.all([
+      api().post('/api/v1/users').set(auth).send({ name: 'User A', email: 'Dup@Example.com' }),
+      api().post('/api/v1/users').set(auth).send({ name: 'User B', email: 'dup@example.com' }),
+    ]);
+
+    expect([resA.status, resB.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    const conflict = resA.status === 409 ? resA : resB;
+    expect(conflict.body.error).toMatchObject({ code: 'EMAIL_TAKEN', details: { field: 'email' } });
+
+    // Direct repository guarantees uniqueness even without service pre-checks.
+    const repo = createInMemoryUserRepository();
+    const first = await repo.create({
+      id: 'u1',
+      name: 'One',
+      email: 'One@Example.com',
+      role: 'viewer',
+      status: 'active',
+      passwordHash: null,
+    });
+    const second = await repo.create({
+      id: 'u2',
+      name: 'Two',
+      email: 'two@example.com',
+      role: 'viewer',
+      status: 'active',
+      passwordHash: null,
+    });
+    await expect(
+      repo.create({
+        id: 'u3',
+        name: 'Dup',
+        email: 'ONE@example.com',
+        role: 'viewer',
+        status: 'active',
+        passwordHash: null,
+      }),
+    ).rejects.toThrow(DuplicateEmailError);
+    await expect(repo.update(second.id, { email: 'ONE@EXAMPLE.COM' })).rejects.toThrow(
+      DuplicateEmailError,
+    );
+    // Updating own email case succeeds without self-conflict.
+    const selfUpdated = await repo.update(first.id, { email: 'one@example.com' });
+    expect(selfUpdated?.email).toBe('one@example.com');
   });
 
   it('only changes the fields sent', async () => {

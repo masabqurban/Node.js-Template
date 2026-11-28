@@ -1,4 +1,5 @@
 import type { Role } from '../../shared/auth/permissions.js';
+import { DuplicateEmailError } from '../../shared/errors/app-error.js';
 
 export const userStatuses = ['active', 'invited', 'suspended'] as const;
 export type UserStatus = (typeof userStatuses)[number];
@@ -67,6 +68,7 @@ function matches(user: UserRecord, filter: UserFilter): boolean {
  */
 export function createInMemoryUserRepository(now: () => Date = () => new Date()): UserRepository {
   const users = new Map<string, UserRecord>();
+  const emailToId = new Map<string, string>();
   const copy = (user: UserRecord): UserRecord => ({ ...user });
 
   return {
@@ -76,8 +78,8 @@ export function createInMemoryUserRepository(now: () => Date = () => new Date())
     },
 
     findByEmail(email) {
-      const target = email.toLowerCase();
-      const user = [...users.values()].find((u) => u.email === target);
+      const id = emailToId.get(email.toLowerCase());
+      const user = id ? users.get(id) : undefined;
       return Promise.resolve(user ? copy(user) : null);
     },
 
@@ -96,29 +98,47 @@ export function createInMemoryUserRepository(now: () => Date = () => new Date())
     },
 
     create(input) {
+      const email = input.email.toLowerCase();
+      if (emailToId.has(email)) {
+        return Promise.reject(new DuplicateEmailError());
+      }
       const user: UserRecord = {
         ...input,
-        email: input.email.toLowerCase(),
+        email,
         createdAt: input.createdAt ?? now(),
         lastActiveAt: input.lastActiveAt ?? null,
       };
       users.set(user.id, user);
+      emailToId.set(email, user.id);
       return Promise.resolve(copy(user));
     },
 
     update(id, patch) {
       const existing = users.get(id);
       if (!existing) return Promise.resolve(null);
+      const nextEmail = patch.email ? patch.email.toLowerCase() : existing.email;
+      const ownerId = emailToId.get(nextEmail);
+      if (ownerId && ownerId !== id) {
+        return Promise.reject(new DuplicateEmailError());
+      }
+      if (nextEmail !== existing.email) {
+        emailToId.delete(existing.email);
+      }
       const updated = {
         ...existing,
         ...patch,
-        ...(patch.email ? { email: patch.email.toLowerCase() } : {}),
+        email: nextEmail,
       };
       users.set(id, updated);
+      emailToId.set(nextEmail, id);
       return Promise.resolve(copy(updated));
     },
 
     delete(id) {
+      const existing = users.get(id);
+      if (existing && emailToId.get(existing.email) === id) {
+        emailToId.delete(existing.email);
+      }
       return Promise.resolve(users.delete(id));
     },
   };

@@ -11,6 +11,9 @@ services:
       # Required. Generate with: openssl rand -base64 48
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in your shell or .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:4173}
+      # Number of reverse proxies in front of the app (e.g. 1 behind nginx/Caddy).
+      # Leave 0 when exposed directly, or clients can spoof X-Forwarded-For.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
     read_only: true

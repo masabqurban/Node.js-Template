@@ -46,13 +46,23 @@ describe('HTTP behaviour', () => {
     expect(huge.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 
-  it('sets security headers and hides the framework', async () => {
+  it('sets security headers, disables HSTS/upgrade-insecure-requests off prod, and hides the framework', async () => {
     const { api } = await createTestApp();
-    const res = await api().get('/api/v1/health');
-    expect(res.headers['x-powered-by']).toBeUndefined();
-    expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['strict-transport-security']).toBeDefined();
-    expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+    const nonProd = await api().get('/api/v1/health');
+    expect(nonProd.headers['x-powered-by']).toBeUndefined();
+    expect(nonProd.headers['x-content-type-options']).toBe('nosniff');
+    expect(nonProd.headers['strict-transport-security']).toBeUndefined();
+    expect(nonProd.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(nonProd.headers['content-security-policy']).not.toContain('upgrade-insecure-requests');
+
+    const prod = await (
+      await createTestApp({ config: { NODE_ENV: 'production' } })
+    )
+      .api()
+      .get('/api/v1/health');
+    expect(prod.headers['strict-transport-security']).toBeDefined();
+    expect(prod.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(prod.headers['content-security-policy']).toContain('upgrade-insecure-requests');
   });
 
   it('echoes valid request ids and generates the rest', async () => {

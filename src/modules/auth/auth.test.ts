@@ -46,6 +46,24 @@ describe('POST /auth/register', () => {
       { path: 'password', message: 'Use at least 8 characters.' },
     ]);
   });
+
+  it('rejects concurrent registrations with the same email (case-insensitive)', async () => {
+    const { api } = await createTestApp();
+    const [resA, resB] = await Promise.all([
+      api()
+        .post('/api/v1/auth/register')
+        .send({ name: 'First User', email: 'Race@Example.com', password: 'a-long-password' }),
+      api()
+        .post('/api/v1/auth/register')
+        .send({ name: 'Second User', email: 'race@example.com', password: 'a-long-password' }),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const rejected = resA.status === 409 ? resA : resB;
+    expect(rejected.body.error).toMatchObject({ code: 'EMAIL_TAKEN', details: { field: 'email' } });
+  });
 });
 
 describe('POST /auth/login', () => {
@@ -99,6 +117,33 @@ describe('POST /auth/login', () => {
     expect(res.body.error.code).toBe('TOO_MANY_REQUESTS');
     expect(res.headers['retry-after']).toMatch(/^\d+$/);
     expect(res.headers['ratelimit-remaining']).toBe('0');
+  });
+
+  it('handles dummyHash initialization failure without an unhandled rejection', async () => {
+    const config = testConfig();
+    const container = createContainer(config);
+    const logger = pino({ level: 'silent' });
+    const warnSpy = vi.spyOn(logger, 'warn');
+
+    const failingHasher = {
+      hash: vi.fn().mockRejectedValueOnce(new Error('scrypt failed')),
+      verify: vi.fn().mockResolvedValue(false),
+    };
+
+    const auth = createAuthService({
+      users: container.repositories.users,
+      sessions: container.repositories.sessions,
+      hasher: failingHasher,
+      tokens: createAccessTokens(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS),
+      refreshTokenTtlDays: config.REFRESH_TOKEN_TTL_DAYS,
+      logger,
+    });
+
+    await expect(
+      auth.login({ email: 'nobody@example.com', password: 'any-password' }),
+    ).rejects.toMatchObject({ status: 401, code: 'INVALID_CREDENTIALS' });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(failingHasher.verify).not.toHaveBeenCalled();
   });
 });
 

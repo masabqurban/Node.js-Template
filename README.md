@@ -1,6 +1,6 @@
 # Node.js Template
 
-A production-grade **Node.js + TypeScript** REST API starter built on **Express 5**. Validation, auth, docs, logging, security and tests are already in place, and it runs with **zero setup**: no database, no Docker, no `.env` required to try it.
+A production-grade **Node.js + TypeScript** REST API starter built on **Express 5**. Validation, auth, docs, logging, security and tests are already in place, and it runs with **minimal setup**: no database or Docker required — just copy `.env.example` to `.env` to try it.
 
 ![Node.js](https://img.shields.io/badge/Node.js-22%2B-5fa04e?logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -84,7 +84,7 @@ Requirements: **Node.js 22+** (24 recommended, see `.nvmrc`).
 
 ```bash
 npm install
-cp .env.example .env    # optional in development, required in production
+cp .env.example .env    # required (sets JWT_ACCESS_SECRET; replace with a random value in production)
 npm run dev
 ```
 

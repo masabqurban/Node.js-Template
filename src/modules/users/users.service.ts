@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AppError } from '../../shared/errors/app-error.js';
+import { AppError, DuplicateEmailError } from '../../shared/errors/app-error.js';
 import type { UserRecord, UserRepository } from './users.repository.js';
 import type {
   CreateUserInput,
@@ -15,8 +15,7 @@ type Dependencies = {
   revokeSessions: (userId: string) => Promise<void>;
 };
 
-const emailTaken = () =>
-  AppError.conflict('Another account already uses this email.', 'EMAIL_TAKEN', { field: 'email' });
+const emailTaken = () => new DuplicateEmailError();
 
 /** Business rules for user management. Knows nothing about HTTP. */
 export function createUsersService({ users, revokeSessions }: Dependencies) {

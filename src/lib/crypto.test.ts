@@ -22,7 +22,30 @@ describe('password hashing', () => {
   });
 
   it('rejects malformed hashes instead of throwing', async () => {
-    await expect(hasher.verify('x', 'not-a-hash')).resolves.toBe(false);
+    const validSalt = Buffer.alloc(16, 1).toString('base64');
+    const validKey = Buffer.alloc(64, 2).toString('base64');
+
+    const malformed = [
+      'not-a-hash',
+      `scrypt$1024$8$1$${validSalt}$${validKey}$extra`,
+      `scrypt$0$8$1$${validSalt}$${validKey}`,
+      `scrypt$-1024$8$1$${validSalt}$${validKey}`,
+      `scrypt$1000$8$1$${validSalt}$${validKey}`, // not a power of 2
+      `scrypt$1024.5$8$1$${validSalt}$${validKey}`,
+      `scrypt$abc$8$1$${validSalt}$${validKey}`,
+      `scrypt$262144$8$1$${validSalt}$${validKey}`, // exceeds MAX_MEMORY (256 MiB)
+      `scrypt$1024$0$1$${validSalt}$${validKey}`,
+      `scrypt$1024$8$0$${validSalt}$${validKey}`,
+      `scrypt$1024$100$1$${validSalt}$${validKey}`,
+      `scrypt$1024$8$1$!!!$${validKey}`, // invalid base64 salt
+      `scrypt$1024$8$1$${validSalt}$!!!`, // invalid base64 hash (would decode to 0 bytes)
+      `scrypt$1024$8$1$${Buffer.alloc(4).toString('base64')}$${validKey}`, // salt too short
+      `scrypt$1024$8$1$${validSalt}$${Buffer.alloc(4).toString('base64')}`, // key too short
+    ];
+
+    for (const candidate of malformed) {
+      await expect(hasher.verify('x', candidate)).resolves.toBe(false);
+    }
   });
 });
 

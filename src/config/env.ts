@@ -32,8 +32,8 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'Use at least 32 characters'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
-  /** scrypt work factor as a power of two. OWASP recommends 2^17; tests lower it for speed. */
-  PASSWORD_HASH_COST_LOG2: z.coerce.number().int().min(10).max(20).default(17),
+  /** scrypt work factor as a power of two. OWASP recommends 2^17; capped at 17 to stay within MAX_MEMORY (256 MiB). */
+  PASSWORD_HASH_COST_LOG2: z.coerce.number().int().min(10).max(17).default(17),
 
   /** Requests per minute per client IP, across the whole API. */
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),

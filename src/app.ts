@@ -54,7 +54,21 @@ export function createApp(container: Container) {
     }),
   );
 
-  app.use(helmet());
+  app.use(
+    helmet(
+      config.isProduction
+        ? {}
+        : {
+            // Avoid HSTS caching and HTTPS asset upgrades on local/non-localhost HTTP previews.
+            hsts: false,
+            contentSecurityPolicy: {
+              directives: {
+                upgradeInsecureRequests: null,
+              },
+            },
+          },
+    ),
+  );
   app.use(
     cors({
       origin: config.CORS_ORIGINS,

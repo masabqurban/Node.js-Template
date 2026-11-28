@@ -12,6 +12,21 @@ const scryptAsync = promisify(scrypt) as (
 
 const KEY_LENGTH = 64;
 const MAX_MEMORY = 256 * 1024 * 1024;
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function parsePositiveInt(value: string): number | null {
+  if (!POSITIVE_INT_RE.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function decodeBase64(value: string, minBytes: number, maxBytes: number): Buffer | null {
+  if (!value || value.length > maxBytes * 2 || !BASE64_RE.test(value)) return null;
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length < minBytes || bytes.length > maxBytes) return null;
+  return bytes;
+}
 
 /**
  * Password hashing with scrypt, built into Node: no native add-on to compile.
@@ -35,13 +50,28 @@ export function createPasswordHasher(costLog2: number) {
   }
 
   async function verify(password: string, stored: string): Promise<boolean> {
-    const [scheme, n, r, p, salt, expected] = stored.split('$');
-    if (scheme !== 'scrypt' || !n || !r || !p || !salt || !expected) return false;
-    const expectedBytes = Buffer.from(expected, 'base64');
-    const actual = await scryptAsync(password, Buffer.from(salt, 'base64'), expectedBytes.length, {
-      N: Number(n),
-      r: Number(r),
-      p: Number(p),
+    const parts = stored.split('$');
+    if (parts.length !== 6) return false;
+    const [scheme, nStr, rStr, pStr, salt, expected] = parts;
+    if (scheme !== 'scrypt' || !nStr || !rStr || !pStr || !salt || !expected) return false;
+
+    const N = parsePositiveInt(nStr);
+    const r = parsePositiveInt(rStr);
+    const p = parsePositiveInt(pStr);
+    if (N === null || r === null || p === null) return false;
+    if (N < 2 || N > 2 ** 20 || (N & (N - 1)) !== 0) return false;
+    if (r > 64 || p > 64) return false;
+    // OpenSSL scrypt rejects parameter sets whose working buffers exceed maxmem.
+    if (128 * r * (N + p + 2) > MAX_MEMORY) return false;
+
+    const saltBytes = decodeBase64(salt, 16, 128);
+    const expectedBytes = decodeBase64(expected, 16, 128);
+    if (!saltBytes || !expectedBytes) return false;
+
+    const actual = await scryptAsync(password, saltBytes, expectedBytes.length, {
+      N,
+      r,
+      p,
       maxmem: MAX_MEMORY,
     });
     return timingSafeEqual(actual, expectedBytes);

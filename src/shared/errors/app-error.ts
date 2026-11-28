@@ -3,7 +3,7 @@
  * Clients branch on `code`, never on the message, so messages can be reworded freely.
  */
 export class AppError extends Error {
-  override readonly name = 'AppError';
+  override readonly name: string = 'AppError';
   readonly status: number;
   readonly code: string;
   readonly details?: unknown;
@@ -43,5 +43,14 @@ export class AppError extends Error {
     return new AppError(429, 'TOO_MANY_REQUESTS', 'Too many requests. Please try again later.', {
       retryAfterSeconds,
     });
+  }
+}
+
+/** Raised by repositories when inserting or updating a duplicate email address. */
+export class DuplicateEmailError extends AppError {
+  override readonly name = 'DuplicateEmailError';
+
+  constructor() {
+    super(409, 'EMAIL_TAKEN', 'Another account already uses this email.', { field: 'email' });
   }
 }

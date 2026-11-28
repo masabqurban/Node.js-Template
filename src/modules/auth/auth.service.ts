@@ -4,7 +4,7 @@ import type { Logger } from 'pino';
 
 import { randomToken, sha256, type PasswordHasher } from '../../lib/crypto.js';
 import type { AccessTokens } from '../../lib/jwt.js';
-import { AppError } from '../../shared/errors/app-error.js';
+import { AppError, DuplicateEmailError } from '../../shared/errors/app-error.js';
 import type { TokenVerifier } from '../../shared/middleware/authenticate.js';
 import type { UserRecord, UserRepository } from '../users/users.repository.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
@@ -42,8 +42,12 @@ export function createAuthService({
 }: Dependencies) {
   // Verifying against a dummy hash for unknown emails keeps response times
   // equal, so timing can't reveal which emails have accounts. Computed up
-  // front so even the first such request isn't slower.
-  const dummyHash = hasher.hash(randomToken());
+  // front so even the first such request isn't slower; catch keeps startup
+  // safe from an unhandledRejection if hashing ever fails.
+  const dummyHash = hasher.hash(randomToken()).catch((err: unknown) => {
+    logger.warn({ err }, 'Failed to precompute dummy password hash');
+    return '';
+  });
   const getDummyHash = () => dummyHash;
 
   async function issueSession(user: UserRecord, familyId: string = randomUUID()) {
@@ -83,9 +87,7 @@ export function createAuthService({
   return {
     async register(input: RegisterInput) {
       if (await users.findByEmail(input.email)) {
-        throw AppError.conflict('Another account already uses this email.', 'EMAIL_TAKEN', {
-          field: 'email',
-        });
+        throw new DuplicateEmailError();
       }
       const user = await users.create({
         id: randomUUID(),
@@ -102,7 +104,8 @@ export function createAuthService({
     async login({ email, password }: LoginInput) {
       const user = await users.findByEmail(email);
       if (!user?.passwordHash) {
-        await hasher.verify(password, await getDummyHash());
+        const dummy = await getDummyHash();
+        if (dummy) await hasher.verify(password, dummy);
         throw invalidCredentials();
       }
       if (!(await hasher.verify(password, user.passwordHash))) throw invalidCredentials();
