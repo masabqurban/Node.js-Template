@@ -28,6 +28,17 @@ describe('GET /users', () => {
     expect(search.body.data.map((u: { name: string }) => u.name)).toEqual(['Ada Admin']);
   });
 
+  it('treats empty query parameters as omitted defaults', async () => {
+    const { api, login } = await createTestApp();
+    const { auth } = await login('viewer@example.com');
+    const res = await api()
+      .get('/api/v1/users?page=&pageSize=&role=&status=&q=')
+      .set(auth)
+      .expect(200);
+    expect(res.body.meta).toEqual({ page: 1, pageSize: 10, total: 2, totalPages: 1 });
+    expect(res.body.data).toHaveLength(2);
+  });
+
   it('rejects invalid query parameters', async () => {
     const { api, login } = await createTestApp();
     const { auth } = await login('viewer@example.com');
@@ -78,7 +89,7 @@ describe('POST/PATCH/DELETE /users', () => {
     const created = await api()
       .post('/api/v1/users')
       .set(auth)
-      .send({ name: 'Grace Hopper', email: 'Grace@Example.com', role: 'editor' })
+      .send({ name: 'Grace Hopper', email: ' Grace@Example.com ', role: 'editor' })
       .expect(201);
     expect(created.body.data).toMatchObject({
       email: 'grace@example.com',

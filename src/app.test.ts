@@ -44,6 +44,21 @@ describe('HTTP behaviour', () => {
       .send({ email: 'a@example.com', password: 'x'.repeat(200_000) })
       .expect(413);
     expect(huge.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const badCharset = await api()
+      .post('/api/v1/auth/login')
+      .set('Content-Type', 'application/json; charset=latin1')
+      .send('{"email":"a@example.com","password":"secret"}')
+      .expect(415);
+    expect(badCharset.body.error.code).toBe('UNSUPPORTED_CHARSET');
+
+    const badEncoding = await api()
+      .post('/api/v1/auth/login')
+      .set('Content-Type', 'application/json')
+      .set('Content-Encoding', 'unsupported-codec')
+      .send('{"email":"a@example.com","password":"secret"}')
+      .expect(415);
+    expect(badEncoding.body.error.code).toBe('UNSUPPORTED_ENCODING');
   });
 
   it('sets security headers, disables HSTS/upgrade-insecure-requests off prod, and hides the framework', async () => {
@@ -100,6 +115,13 @@ describe('API documentation', () => {
     );
     expect(body.paths['/api/v1/users'].post.security).toEqual([{ bearerAuth: [] }]);
     expect(body.paths['/api/v1/users'].post.responses).toHaveProperty('403');
+    expect(body.paths['/api/v1/users'].get.responses).toHaveProperty('400');
+    expect(
+      body.paths['/api/v1/users'].get.responses['200'].content['application/json'].schema.required,
+    ).toContain('meta');
+    expect(body.paths['/api/v1/auth/login'].post.responses).toHaveProperty('400');
+    expect(body.paths['/api/v1/health'].get.responses).not.toHaveProperty('400');
+    expect(body.paths['/api/v1/me'].get.responses).not.toHaveProperty('400');
     expect(body.components.schemas).toHaveProperty('User');
   });
 

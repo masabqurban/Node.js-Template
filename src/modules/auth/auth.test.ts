@@ -29,6 +29,16 @@ describe('POST /auth/register', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|scrypt/);
   });
 
+  it('trims whitespace around emails on register', async () => {
+    const { api } = await createTestApp();
+    const res = await api()
+      .post('/api/v1/auth/register')
+      .send({ name: 'Demo User', email: ' demo@example.com ', password: 'a-long-password' })
+      .expect(201);
+
+    expect(res.body.data.user.email).toBe('demo@example.com');
+  });
+
   it('rejects a taken email and a weak password', async () => {
     const { api } = await createTestApp();
     const taken = await api()
@@ -67,11 +77,11 @@ describe('POST /auth/register', () => {
 });
 
 describe('POST /auth/login', () => {
-  it('signs in with a case-insensitive email', async () => {
+  it('signs in with a case-insensitive and whitespace-padded email', async () => {
     const { api } = await createTestApp();
     const res = await api()
       .post('/api/v1/auth/login')
-      .send({ email: 'ADMIN@example.com', password: PASSWORD })
+      .send({ email: ' ADMIN@example.com ', password: PASSWORD })
       .expect(200);
     expect(res.body.data.user).toMatchObject({ role: 'admin', lastActiveAt: expect.any(String) });
   });

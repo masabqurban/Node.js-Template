@@ -6,10 +6,28 @@ import { createContainer } from './container.js';
 import { seedDemoData } from './db/seed.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+const LOG_FLUSH_TIMEOUT_MS = 1_000;
 
 const config = loadConfig();
 const container = createContainer(config);
 const { logger } = container;
+
+/** Flushes buffered Pino logs before terminating so final shutdown/fatal entries aren't lost. */
+function flushAndExit(code: number) {
+  let exited = false;
+  const exitOnce = () => {
+    if (exited) return;
+    exited = true;
+    process.exit(code);
+  };
+
+  setTimeout(exitOnce, LOG_FLUSH_TIMEOUT_MS).unref();
+  try {
+    logger.flush(exitOnce);
+  } catch {
+    exitOnce();
+  }
+}
 
 if (config.seedDemoData) await seedDemoData(container);
 
@@ -37,7 +55,7 @@ function shutdown(signal: string) {
 
   setTimeout(() => {
     logger.error('Shutdown timed out, forcing exit');
-    process.exit(1);
+    flushAndExit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
 
   server.close(() => {
@@ -48,7 +66,7 @@ function shutdown(signal: string) {
       })
       .finally(() => {
         logger.info('Shutdown complete');
-        process.exit(0);
+        flushAndExit(0);
       });
   });
   // Idle keep-alive connections would otherwise hold `close` open.
@@ -66,9 +84,9 @@ process.on('SIGINT', () => {
 // orchestrator restart the process.
 process.on('unhandledRejection', (reason) => {
   logger.fatal({ err: reason }, 'Unhandled promise rejection');
-  process.exit(1);
+  flushAndExit(1);
 });
 process.on('uncaughtException', (err) => {
   logger.fatal({ err }, 'Uncaught exception');
-  process.exit(1);
+  flushAndExit(1);
 });

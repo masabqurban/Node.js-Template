@@ -3,11 +3,11 @@ import { z } from 'zod';
 /** Shared building blocks for request and response schemas. */
 
 export const emailSchema = z
-  .email('Enter a valid email address.')
+  .string()
   .trim()
   .toLowerCase()
-  .max(254)
-  .meta({ examples: ['jane@example.com'] });
+  .pipe(z.email('Enter a valid email address.').max(254))
+  .meta({ examples: ['jane@example.com'], format: 'email' });
 
 export const passwordSchema = z
   .string()
@@ -20,9 +20,17 @@ export const nameSchema = z.string().trim().min(2, 'Name must be at least 2 char
 
 export const idParams = z.object({ id: z.string().min(1).max(64) });
 
+/** Treats empty query string values (`?key=`) as omitted so schema defaults apply. */
+export function emptyStringToUndefined<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    schema,
+  );
+}
+
 export const paginationQuery = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(10),
+  page: emptyStringToUndefined(z.coerce.number().int().min(1).default(1)),
+  pageSize: emptyStringToUndefined(z.coerce.number().int().min(1).max(100).default(10)),
 });
 
 export const pageMetaSchema = z

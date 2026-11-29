@@ -24,6 +24,7 @@ export function usersRoutes(service: UsersService, guards: Guards) {
     auth: 'users:read',
     request: { query: listUsersQuery },
     response: z.array(userDto),
+    paginated: true,
     async handler({ query }) {
       const { items, total } = await service.list(query);
       return { data: items.map(toUserDto), meta: pageMeta(query.page, query.pageSize, total) };

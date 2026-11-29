@@ -25,15 +25,20 @@ type HandlerContext<B, Q, P> = {
   readonly auth: AuthContext;
 };
 
-type Result<R extends ZodType | null> = R extends ZodType
-  ? { data: z.input<R>; meta?: PageMeta; status?: number }
+type RequestObjectSchema = z.ZodType<unknown, Record<string, unknown>>;
+
+type Result<R extends ZodType | null, Paginated extends boolean = false> = R extends ZodType
+  ? Paginated extends true
+    ? { data: z.input<R>; meta: PageMeta; status?: number }
+    : { data: z.input<R>; meta?: PageMeta; status?: number }
   : undefined;
 
 type RouteDefinition<
   B extends ZodType,
-  Q extends ZodType,
-  P extends ZodType,
+  Q extends RequestObjectSchema,
+  P extends RequestObjectSchema,
   R extends ZodType | null,
+  Paginated extends boolean = false,
 > = {
   method: Method;
   /** Express-style path relative to the module base, e.g. `/:id`. */
@@ -51,13 +56,15 @@ type RouteDefinition<
    * `null` = 204 No Content.
    */
   response: R;
+  /** Marks a list route as paginated so `meta` is required in OpenAPI and handler results. */
+  paginated?: Paginated;
   /** Success status, default 200. */
   status?: number;
   /** Extra error statuses to document, with a short reason. */
   errors?: Record<number, string>;
   handler: (
     ctx: HandlerContext<z.output<B>, z.output<Q>, z.output<P>>,
-  ) => Promise<Result<R>> | Result<R>;
+  ) => Promise<Result<R, Paginated>> | Result<R, Paginated>;
 };
 
 export type RouteModule = {
@@ -67,7 +74,6 @@ export type RouteModule = {
 };
 
 const COMMON_ERRORS: Record<number, string> = {
-  400: 'Validation error',
   429: 'Rate limit exceeded',
   500: 'Unexpected server error',
 };
@@ -86,10 +92,11 @@ export function defineRoutes(options: { basePath: string; tag: string; guards: G
 
   function route<
     B extends ZodType = ZodType<undefined>,
-    Q extends ZodType = ZodType<undefined>,
-    P extends ZodType = ZodType<undefined>,
+    Q extends RequestObjectSchema = ZodType<undefined, Record<string, unknown>>,
+    P extends RequestObjectSchema = ZodType<undefined, Record<string, unknown>>,
     R extends ZodType | null = ZodType,
-  >(def: RouteDefinition<B, Q, P, R>) {
+    Paginated extends boolean = false,
+  >(def: RouteDefinition<B, Q, P, R, Paginated>) {
     const guards: RequestHandler[] = [];
     if (def.auth) guards.push(options.guards.authenticate);
     if (def.auth && def.auth !== true) guards.push(options.guards.requirePermission(def.auth));
@@ -126,17 +133,31 @@ export function defineRoutes(options: { basePath: string; tag: string; guards: G
     document(def);
   }
 
-  function document(def: RouteDefinition<ZodType, ZodType, ZodType, ZodType | null>) {
+  function document<
+    B extends ZodType,
+    Q extends RequestObjectSchema,
+    P extends RequestObjectSchema,
+    R extends ZodType | null,
+    Paginated extends boolean,
+  >(def: RouteDefinition<B, Q, P, R, Paginated>) {
     const fullPath = `/api/v1${options.basePath}${def.path === '/' ? '' : def.path}`.replace(
       /:(\w+)/g,
       '{$1}',
     );
+    const hasRequestInput = Boolean(def.request?.body ?? def.request?.query ?? def.request?.params);
     const errors = {
       ...COMMON_ERRORS,
+      ...(hasRequestInput ? { 400: 'Validation error' } : {}),
       ...(def.auth ? AUTH_ERRORS : {}),
       ...(def.auth && def.auth !== true ? { 403: `Requires the \`${def.auth}\` permission` } : {}),
       ...def.errors,
     };
+
+    const metaShape = def.paginated
+      ? { meta: pageMetaSchema }
+      : def.response instanceof z.ZodArray
+        ? { meta: pageMetaSchema.optional() }
+        : {};
 
     const success =
       def.response === null
@@ -149,22 +170,27 @@ export function defineRoutes(options: { basePath: string; tag: string; guards: G
                   schema: z.object({
                     success: z.literal(true),
                     data: def.response,
-                    ...(def.response instanceof z.ZodArray ? { meta: pageMetaSchema } : {}),
+                    ...metaShape,
                   }),
                 },
               },
             },
           };
 
+    const requestParams =
+      def.request?.query || def.request?.params
+        ? {
+            ...(def.request.query ? { query: def.request.query } : {}),
+            ...(def.request.params ? { path: def.request.params } : {}),
+          }
+        : undefined;
+
     const operation: ZodOpenApiOperationObject = {
       tags: [options.tag],
       summary: def.summary,
       ...(def.description ? { description: def.description } : {}),
       ...(def.auth ? { security: [{ bearerAuth: [] }] } : {}),
-      requestParams: {
-        ...(def.request?.query ? { query: def.request.query as z.ZodObject } : {}),
-        ...(def.request?.params ? { path: def.request.params as z.ZodObject } : {}),
-      },
+      ...(requestParams ? { requestParams } : {}),
       ...(def.request?.body
         ? { requestBody: { content: { 'application/json': { schema: def.request.body } } } }
         : {}),

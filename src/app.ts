@@ -21,9 +21,32 @@ const API_PREFIX = '/api/v1';
 /** Accept a caller's request id only if it looks like one, so logs can't be polluted. */
 const REQUEST_ID = /^[\w-]{8,128}$/;
 
+/** Builds the feature route modules. Shared with the OpenAPI export script. */
+export function buildAppModules(container: Container) {
+  const { config, services, rateLimitStore } = container;
+  const guards: Guards = {
+    authenticate: createAuthenticate(services.auth.verifyAccessToken),
+    requirePermission,
+  };
+  const authLimit = rateLimit({
+    store: rateLimitStore,
+    name: 'auth',
+    limit: config.AUTH_RATE_LIMIT_MAX,
+    windowMs: config.AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000,
+  });
+
+  return [
+    healthRoutes(container.healthChecks, guards),
+    authRoutes(services.auth, guards, authLimit),
+    meRoutes(services.users, guards),
+    usersRoutes(services.users, guards),
+    dashboardRoutes(services.dashboard, guards),
+  ];
+}
+
 /** Builds the Express app from a container. No side effects: `server.ts` decides when to listen. */
 export function createApp(container: Container) {
-  const { config, services, rateLimitStore } = container;
+  const { config, rateLimitStore } = container;
   const app = express();
 
   app.disable('x-powered-by');
@@ -87,31 +110,14 @@ export function createApp(container: Container) {
   // Small bodies only: this is a JSON API, not a file upload endpoint.
   app.use(express.json({ limit: '100kb' }));
 
-  const guards: Guards = {
-    authenticate: createAuthenticate(services.auth.verifyAccessToken),
-    requirePermission,
-  };
-
   const apiLimit = rateLimit({
     store: rateLimitStore,
     name: 'api',
     limit: config.RATE_LIMIT_PER_MINUTE,
     windowMs: 60_000,
   });
-  const authLimit = rateLimit({
-    store: rateLimitStore,
-    name: 'auth',
-    limit: config.AUTH_RATE_LIMIT_MAX,
-    windowMs: config.AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000,
-  });
 
-  const modules = [
-    healthRoutes(container.healthChecks, guards),
-    authRoutes(services.auth, guards, authLimit),
-    meRoutes(services.users, guards),
-    usersRoutes(services.users, guards),
-    dashboardRoutes(services.dashboard, guards),
-  ];
+  const modules = buildAppModules(container);
 
   for (const module of modules) {
     // Health probes are exempt from the general rate limit.

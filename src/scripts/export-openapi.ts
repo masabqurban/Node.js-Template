@@ -1,8 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 
-import { createApp } from '../app.js';
+import { buildAppModules } from '../app.js';
 import { parseConfig } from '../config/env.js';
 import { createContainer } from '../container.js';
+import { buildOpenApiDocument } from '../shared/openapi/document.js';
 
 /**
  * Writes openapi.json without starting a server. Use it to generate typed API
@@ -15,13 +16,12 @@ const config = parseConfig({
   LOG_LEVEL: 'silent',
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET ?? 'x'.repeat(32),
 });
-const app = createApp(createContainer(config));
 
-const server = app.listen(0, async () => {
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  const response = await fetch(`http://127.0.0.1:${port}/api/docs/openapi.json`);
-  await writeFile('openapi.json', `${JSON.stringify(await response.json(), null, 2)}\n`);
+const container = createContainer(config);
+try {
+  const document = buildOpenApiDocument(buildAppModules(container));
+  await writeFile('openapi.json', `${JSON.stringify(document, null, 2)}\n`);
   console.log('Wrote openapi.json');
-  server.close();
-});
+} finally {
+  await container.dispose();
+}

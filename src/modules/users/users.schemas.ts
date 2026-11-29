@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { roles } from '../../shared/auth/permissions.js';
-import { emailSchema, nameSchema, paginationQuery } from '../../shared/http/schemas.js';
+import {
+  emailSchema,
+  emptyStringToUndefined,
+  nameSchema,
+  paginationQuery,
+} from '../../shared/http/schemas.js';
 import { userStatuses, type UserRecord } from './users.repository.js';
 
 /** The public shape of a user. Anything not listed here never leaves the API. */
@@ -32,9 +37,11 @@ export function toUserDto(user: UserRecord): UserDto {
 }
 
 export const listUsersQuery = paginationQuery.extend({
-  q: z.string().trim().max(100).optional().meta({ description: 'Part of a name or email' }),
-  role: z.enum(roles).optional(),
-  status: z.enum(userStatuses).optional(),
+  q: emptyStringToUndefined(z.string().trim().max(100).optional()).meta({
+    description: 'Part of a name or email',
+  }),
+  role: emptyStringToUndefined(z.enum(roles).optional()),
+  status: emptyStringToUndefined(z.enum(userStatuses).optional()),
 });
 
 export const createUserBody = z.object({
